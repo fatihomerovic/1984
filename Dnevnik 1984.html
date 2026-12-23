@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="bs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dnevnik 1984</title>
+<meta name="claude:search" content="2D stealth igra na bosanskom, inspirisana Orwellovim romanom 1984. Igrač skuplja stranice dnevnika i izbjegava teleekrane i patrole u tri nivoa, pogledom odozgo.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0a0614;color:#f4e8c4;font:16px/1.5 "Courier Prime","Courier New",monospace}
+#wrap{position:fixed;inset:0;display:grid;place-items:center;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+canvas{width:min(100vw,153.8vh);height:auto;touch-action:none;image-rendering:pixelated}
+#menu{position:fixed;inset:0;overflow:auto;display:flex;flex-wrap:wrap;gap:32px;align-items:center;justify-content:center;align-content:safe center;padding:max(24px,env(safe-area-inset-top,0px)) 16px;box-sizing:border-box;background:repeating-conic-gradient(from 0deg at 50% 0,#b8322c33 0 6deg,transparent 6deg 12deg),#14101a}
+aside{width:min(300px,90vw);box-sizing:border-box;background:#b8322c;border:10px solid #f4e8c4;text-align:center;padding:16px 12px;font-family:Oswald,Impact,sans-serif}
+aside b{display:block;font-size:44px;line-height:1.1;text-transform:uppercase}
+aside svg{width:100%;max-height:30vh;display:block;margin:12px 0}
+#right{width:min(400px,90vw);text-align:center}
+#home{display:grid;gap:12px}
+h1{margin:0;font:700 96px/1.1 Oswald,Impact,sans-serif;border-block:6px double}
+h2{margin:0;font:700 28px/1.2 Oswald,Impact,sans-serif}
+[hidden]{display:none!important}
+button{min-height:48px;font:inherit;background:transparent;color:#f4e8c4;border:2px solid #f4e8c4;touch-action:none;cursor:pointer}
+#startBtn{background:#b8322c}
+#pad{display:none;position:fixed;left:0;right:0;bottom:calc(8px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(3,64px);gap:8px;justify-content:center;user-select:none;-webkit-user-select:none;opacity:.7}
+@media(pointer:coarse){#pad{display:grid}#wrap{place-content:start center;padding-top:calc(8px + env(safe-area-inset-top,0px))}}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="c" width="640" height="416" aria-label="Igra"></canvas>
+</div>
+<div id="pad">
+<span></span><button data-k="up">▲</button><button data-k="run">Trči</button>
+<button data-k="left">◀</button><button data-k="act">Glumi</button><button data-k="right">▶</button>
+<span></span><button data-k="down">▼</button><span></span>
+</div>
+<div id="menu">
+<aside>
+<b>Veliki Brat</b>
+<svg viewBox="0 0 200 160" aria-hidden="true"><path d="M100 0L200 160H0Z" fill="#14101a"/><path d="M40 110Q100 55 160 110Q100 160 40 110Z" fill="#f4e8c4"/><circle cx="100" cy="109" r="24" fill="#b8322c"/><circle cx="100" cy="109" r="10" fill="#14101a"/></svg>
+<b>te gleda</b>
+<p style="font:700 22px/1.7 Oswald,Impact,sans-serif;text-transform:uppercase">Rat je mir<br>Sloboda je ropstvo<br>Neznanje je moć</p>
+</aside>
+<div id="right">
+<div id="home"><h1>1984</h1><button id="startBtn">Start</button><button id="storyBtn">Priča</button></div>
+<div id="story" hidden>
+<h2>Priča</h2>
+<p>Godina je 1984. Partija vlada svime, a njeno lice je Veliki Brat. Teleekrani gledaju i slušaju, a Policija misli hapsi i za pogrešnu pomisao.</p>
+<p>Ti si mali službenik Ministarstva. Potajno pišeš dnevnik, što te može koštati života. Stranice su se rasule po Ministarstvu, menzi i četvrti prola.</p>
+<p>Skupi ih prije nego što te uhvate. Kad počnu Dvije minute mržnje, glumi da mrziš kao i svi ostali.</p>
+<p>Kretanje: strelice ili WASD. Shift: sprint. Razmak: glumi odanost.</p>
+<button id="backBtn">Nazad</button>
+</div>
+</div>
+</div>
+<script>
+const g=document.getElementById('c').getContext('2d'),T=32,keys={};
+const walls=[[3,2,4,2],[9,2,3,2],[14,2,3,2],[2,5,3,3],[7,5,5,1],[7,7,5,1],[14,5,3,3],[3,9,4,2],[9,9,3,2],[14,9,3,2]];
+const solid=(x,y)=>x<1||y<1||x>=19||y>=12||walls.some(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);
+// kamera: [x, y, smjer, njihanje, brzina]; patrola: [x1, y1, x2, y2, brzina]
+const levels=[
+ {name:'Ministarstvo',notes:[[18,1],[6,6]],cams:[[10,1,1.57,1.2,.8],[13,8,3.14,.9,.7]],guards:[[2,4,17,4,60]]},
+ {name:'Menza',notes:[[18,1],[9,6],[13,11]],cams:[[1,4,0,.8,1],[18,8,3.14,.8,.9],[10,11,-1.57,1.2,1]],guards:[[2,8,17,8,70],[13,1,13,11,60]]},
+ {name:'Četvrt prola',notes:[[8,1],[9,6],[13,11]],cams:[[1,4,0,.8,1.2],[18,4,3.14,.8,1.1],[10,11,-1.57,1.3,1.2],[13,6,0,3.1,.8]],guards:[[2,8,17,8,80],[17,4,2,4,75]]}
+];
+let lv=0,state='start',p,notes,guards,sus=0,t=0,last=0,alarm=0,st=100,total=0;
+const mid=v=>v*T+T/2;
+function load(){
+ const L=levels[lv];
+ p={x:mid(1),y:mid(1)};sus=0;t=0;alarm=0;st=100;
+ notes=L.notes.map(([x,y])=>({x:mid(x),y:mid(y)}));
+ guards=L.guards.map(([a,b,c,d,s])=>({x:mid(a),y:mid(b),to:[mid(c),mid(d)],from:[mid(a),mid(b)],s,a:0}));
+}
+function clear(x1,y1,x2,y2){
+ const n=Math.ceil(Math.hypot(x2-x1,y2-y1)/6);
+ for(let i=1;i<n;i++)if(solid(Math.floor((x1+(x2-x1)*i/n)/T),Math.floor((y1+(y2-y1)*i/n)/T)))return false;
+ return true;
+}
+function sees(e,r,h){
+ const dx=p.x-e.x,dy=p.y-e.y,d=Math.hypot(dx,dy);
+ const diff=Math.atan2(Math.sin(Math.atan2(dy,dx)-e.a),Math.cos(Math.atan2(dy,dx)-e.a));
+ return d<r&&Math.abs(diff)<h&&clear(e.x,e.y,p.x,p.y);
+}
+const cams=()=>levels[lv].cams.map(([x,y,a,w,s])=>({x:mid(x),y:mid(y),a:a+Math.sin(t*s)*w}));
+const free=(x,y)=>[[-9,-9],[9,-9],[-9,9],[9,9]].every(([a,b])=>!solid(Math.floor((x+a)/T),Math.floor((y+b)/T)));
+// prvi korak najkraćeg puta od čuvara do cilja
+function step(e,tx,ty,v){
+ const at=(x,y)=>y*20+x,ex=Math.floor(e.x/T),ey=Math.floor(e.y/T),gx=Math.floor(tx/T),gy=Math.floor(ty/T);
+ if(ex!==gx||ey!==gy){
+  const seen=new Set([at(gx,gy)]),q=[[gx,gy]];
+  search:for(const [x,y] of q)for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]){
+   const nx=x+a,ny=y+b;
+   if(solid(nx,ny)||seen.has(at(nx,ny)))continue;
+   if(nx===ex&&ny===ey){tx=mid(x);ty=mid(y);break search}
+   seen.add(at(nx,ny));q.push([nx,ny]);
+  }
+ }
+ const dx=tx-e.x,dy=ty-e.y,d=Math.hypot(dx,dy);
+ if(d>1){const m=Math.min(d,v)/d;e.a=Math.atan2(dy,dx);e.x+=dx*m;e.y+=dy*m}
+ return d;
+}
+const hate=()=>{const c=t%18;return c>16?2:c>12&&t>18?1:c>10&&c<=12?1:0};
+const phase=()=>{const c=t%16;return c>12?2:c>10?1:0};
+function update(dt){
+ t+=dt;total+=dt;alarm=Math.max(0,alarm-dt);
+ const act=keys.act;
+ if(!act){
+  const dx=(keys.right?1:0)-(keys.left?1:0),dy=(keys.down?1:0)-(keys.up?1:0),run=keys.run&&st>0&&(dx||dy),v=(run?185:110)*dt/(dx&&dy?1.41:1);
+  st=Math.max(0,Math.min(100,st+(run?-45:18)*dt));
+  if(free(p.x+dx*v,p.y))p.x+=dx*v;
+  if(free(p.x,p.y+dy*v))p.y+=dy*v;
+ }
+ for(const e of guards){
+  if(alarm)step(e,p.x,p.y,(100+lv*8)*dt);
+  else if(step(e,e.to[0],e.to[1],e.s*dt)<3)[e.to,e.from]=[e.from,e.to];
+ }
+ const seen=cams().some(c=>sees(c,150,.4))||guards.some(e=>sees(e,100,.6));
+ const rage=phase()===2&&!act;
+ sus=Math.max(0,Math.min(100,sus+(rage?60:seen?(act?12:90):-18)*dt));
+ if(sus>=100)alarm=5;
+ if(guards.some(e=>Math.hypot(e.x-p.x,e.y-p.y)<18)){state='room';rt=0}
+ notes=notes.filter(n=>Math.hypot(n.x-p.x,n.y-p.y)>18);
+ if(state==='play'&&!notes.length&&Math.hypot(p.x-mid(18),p.y-mid(6))<20)state=lv<levels.length-1?'next':'win';
+}
+function cv(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d')]}
+const PAL={k:'#14101a',s:'#f0c39a',h:'#5a3424',b:'#3f74a8',d:'#27496f',r:'#d63c3c',w:'#f7efd6',g:'#3a3f4a',G:'#232630',y:'#ffd66b'};
+function spr(rows){const[c,x]=cv(rows[0].length*2,rows.length*2);rows.forEach((r,j)=>[...r].forEach((ch,i)=>{if(PAL[ch]){x.fillStyle=PAL[ch];x.fillRect(i*2,j*2,2,2)}}));return c}
+const heads={
+ front:['....kkkk....','...khhhhk...','..khhhhhhk..','..khsssshk..','..kskssksk..','..kssssssk..','...kssssk...'],
+ back:['....kkkk....','...khhhhk...','..khhhhhhk..','..khhhhhhk..','..khhhhhhk..','..kshhhhsk..','...kssssk...'],
+ side:['....kkkk....','...khhhhk...','..khhhhhhk..','..khhhsssk..','..khhsskssk.','..khssssssk.','...kssssk...']};
+const body=['..kbbrrbbk..','.kbbbbbbbbk.','.kskbbbbksk.','.kskddddksk.','..kkbbbbkk..'];
+const legs=[['...kdkkdk...','...kdkkdk...','...kkk.kkk..'],['..kdk..kdk..','..kkk..kdk..','.......kkk..']];
+const make=swap=>Object.fromEntries(Object.entries(heads).map(([n,h])=>[n,legs.map(l=>spr([...h,...body,...l].map(swap)))]));
+const hero=make(r=>r);
+const cop=make((r,i)=>i<3?r.replace(/h/g,'G'):r.replace(/b/g,'g').replace(/d/g,'G').replace(/h/g,'G'));
+const page=spr(['kkkkkkk..','kwwwwwkk.','kwgggwwwk','kwwwwwwwk','kwgggggwk','kwwwwwwwk','kwggggwwk','kwwwwwwwk','kwgggrrwk','kwwwwrrwk','kkkkkkkkk']);
+const screen=spr(['kkkkkkkkkkkk','kGGGGGGGGGGk','kGkkkwwkkkGk','kGkwwrrwwkGk','kGwwrkkrwwGk','kGkwwrrwwkGk','kGkkkwwkkkGk','kGGGGGGGGGGk','kkkkkkkkkkkk']);
+// pozadina se iscrta jednom po nivou
+const themes=[['#6f7d78','#67746f','#3b4a5a','#54677a'],['#9a7a58','#8e7050','#5a3b3b','#7a5250'],['#77706a','#6d665f','#6b3f32','#8c5440']];
+let bg,bgLv=-1;
+function paint(){
+ bgLv=lv;const[c,x]=cv(640,416),[f1,f2,w1,w2]=themes[lv],r=(a,b,w,h,col)=>{x.fillStyle=col;x.fillRect(a,b,w,h)};
+ for(let j=0;j<13;j++)for(let i=0;i<20;i++){
+  const X=i*T,Y=j*T;
+  if(!solid(i,j)){
+   r(X,Y,T,T,(i+j)%2?f1:f2);r(X,Y,T,1,'#ffffff18');r(X,Y+31,T,1,'#00000030');
+   for(let n=0;n<14;n++)r(X+(n*13+i*7+j*3)%30,Y+(n*7+j*11+i)%30,2,2,n%2?'#00000022':'#ffffff14');
+   if(solid(i,j-1))r(X,Y,T,8,'#00000055');
+  }else{
+   r(X,Y,T,T,w1);
+   for(let k=0;k<4;k++)for(let b=-1;b<3;b++)r(X+Math.max(0,b*16+(k%2)*8+1),Y+k*8+1,b<0?7:14,6,w2);
+   if(!solid(i,j-1))r(X,Y,T,4,'#ffffff40');
+   if(!solid(i,j+1)){
+    r(X,Y+28,T,4,'#00000077');
+    if((i*5+j)%7===0){r(X+6,Y+3,20,24,'#e8dcb8');r(X+8,Y+5,16,20,'#b8322c');x.fillStyle='#f4e8c4';x.beginPath();x.moveTo(X+16,Y+8);x.lineTo(X+23,Y+22);x.lineTo(X+9,Y+22);x.fill();r(X+14,Y+16,4,4,'#14101a')}
+   }
+  }
+ }
+ bg=c;
+}
+function cone(e,r,h,rgb){
+ const gr=g.createRadialGradient(e.x,e.y,4,e.x,e.y,r);gr.addColorStop(0,`rgba(${rgb},.6)`);gr.addColorStop(1,`rgba(${rgb},.08)`);
+ g.fillStyle=gr;g.beginPath();g.moveTo(e.x,e.y);
+ for(let i=0;i<=24;i++){
+  const a=e.a-h+h*i/12;let d=0;
+  while(d<r&&!solid(Math.floor((e.x+Math.cos(a)*d)/T),Math.floor((e.y+Math.sin(a)*d)/T)))d+=4;
+  g.lineTo(e.x+Math.cos(a)*d,e.y+Math.sin(a)*d);
+ }
+ g.fill();
+}
+const box=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+function text(s,y,size,c='#f7efd6'){g.font=`bold ${size}px "Courier New",monospace`;g.textAlign='center';g.fillStyle='#000';g.fillText(s,322,y+2);g.fillStyle=c;g.fillText(s,320,y)}
+function person(set,e,a,moving){
+ const c=Math.cos(a),s=Math.sin(a),side=Math.abs(c)>Math.abs(s),img=set[side?'side':s<0?'back':'front'][moving?Math.floor(t*8)%2:0];
+ g.fillStyle='#0006';g.beginPath();g.ellipse(e.x,e.y+12,11,4,0,0,7);g.fill();
+ g.save();g.translate(Math.round(e.x),Math.round(e.y));if(side&&c<0)g.scale(-1,1);g.drawImage(img,-12,-18);g.restore();
+}
+function glow(x,y,r,col){const gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,col);gr.addColorStop(1,'#0000');box(x-r,y-r,r*2,r*2,gr)}
+let px=0,py=0,face=1.57;
+let rt=0;
+const rat=spr(['.........pp..','........pkkp.','...gggggggkk.','..ggggggggrgk','.gggggggggggp','pggggggggggg.','p..gg....gg..','.p...........']);
+function room(){
+ box(0,0,640,416,'#0a0614');
+ glow(320,150,260,'#ffe9a855');box(318,0,4,70,'#3a3f4a');box(296,70,48,14,'#3a3f4a');
+ box(0,330,640,86,'#1d1822');
+ box(272,190,96,150,'#4a2f22');box(264,276,112,14,'#2b1a14');
+ const shake=rt>3?Math.sin(rt*40)*2:0;
+ g.drawImage(hero.front[0],284+shake,190,72,108);
+ box(280,262,80,6,'#14101a');
+ const near=Math.min(1,rt/6),cx=500-near*110;
+ box(cx-4,196,104,74,'#0006');
+ for(let i=0;i<3;i++)g.drawImage(rat,cx+4+(i%2)*40+Math.sin(rt*9+i*2)*8,202+i*20,52,32);
+ for(let i=0;i<=8;i++)box(cx+i*12,194,3,76,'#8b919d');box(cx,192,99,5,'#8b919d');box(cx,268,99,5,'#8b919d');
+ text('SOBA 101',40,30,'#ff6a5d');
+ text(rt<2.5?'„Ovdje te čeka ono najgore.“':rt<5?'Kavez se polako primiče...':rt<7?'„Ne! Ne pacove!“':'„Volim Velikog Brata.“',378,20);
+ if(rt>7.5)box(0,0,640,416,`rgba(0,0,0,${Math.min(1,(rt-7.5)*2)})`);
+}
+function draw(){
+ if(state==='room')return room();
+ if(bgLv!==lv)paint();
+ g.drawImage(bg,0,0);
+ const dx=18*T,dy=6*T,open=!notes.length;
+ box(dx+3,dy-4,26,36,'#14101a');box(dx+6,dy-1,20,30,open?'#4fae6a':'#6e3f2a');box(dx+20,dy+14,4,4,'#ffd66b');if(open)glow(dx+16,dy+16,40,'#8dffa866');
+ for(const n of notes){const b=Math.sin(t*4+n.x)*3;glow(n.x,n.y,26,'#ffd66b77');g.drawImage(page,n.x-9,n.y-11+b)}
+ const cs=cams();
+ for(const c of cs)cone(c,150,.4,'255,70,60');
+ for(const e of guards)cone(e,100,.6,'255,210,90');
+ for(const c of cs){g.drawImage(screen,c.x-12,c.y-9);glow(c.x,c.y,22,'#ff3b3b66')}
+ const moving=Math.hypot(p.x-px,p.y-py)>.3;if(moving)face=Math.atan2(p.y-py,p.x-px);px=p.x;py=p.y;
+ const all=[...guards.map(e=>[cop,e,e.a,true]),[hero,p,face,moving]].sort((a,b)=>a[1].y-b[1].y);
+ for(const a of all)person(...a);
+ if(keys.act){box(p.x+6,p.y-26,4,12,'#f7efd6');box(p.x+5,p.y-30,6,5,'#d63c3c')}
+ const v=g.createRadialGradient(p.x,p.y,90,p.x,p.y,430);v.addColorStop(0,'#0000');v.addColorStop(1,'#0a0614aa');box(0,0,640,416,v);
+ if(phase()===2)box(0,0,640,416,'#d63c3c44');
+ box(6,6,208,30,'#14101acc');box(10,10,200,12,'#3a3140');box(10,10,sus*2,12,'#e0453a');box(10,26,st*2,6,'#8fc7e8');
+ box(222,6,412,22,'#14101acc');g.textAlign='left';g.fillStyle='#f7efd6';g.font='bold 14px monospace';
+ const s=Math.floor(total);
+ g.fillText(`${levels[lv].name}  ▯ ${notes.length}  ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')} / 2:00`,230,22);
+ if(state==='play'){
+  if(phase())text(phase()===1?'Mržnja počinje...':'MRZI! Drži razmak',400,22);
+  else if(alarm)text('BJEŽI!',400,28,'#ff7a6d');
+  return;
+ }
+ box(0,0,640,416,'#0a0614d0');
+ const m={start:['VELIKI BRAT TE GLEDA','Dodirni ili pritisni Enter'],caught:['UHAPŠEN SI','Enter: ponovi nivo'],next:['STRANICE SU SIGURNE','Enter: sljedeći nivo'],win:['DNEVNIK JE SPAŠEN',`Vrijeme: ${s} s. ${s<=120?'Ispod dvije minute!':'Probaj ispod 120 s.'}`]}[state];
+ g.drawImage(state==='caught'?cop.front[0]:hero.front[0],296,80,48,72);
+ text(m[0],200,32);text(m[1],240,18);
+}
+const el=id=>document.getElementById(id);
+function show(story){el('story').hidden=!story;el('home').hidden=story}
+el('startBtn').onclick=()=>{go();el('startBtn').blur()};
+el('storyBtn').onclick=()=>show(true);
+el('backBtn').onclick=()=>show(false);
+function go(){
+ if(state==='play')return;
+ if(state==='room'){if(rt>1)state='caught';return}
+ el('menu').style.display='none';
+ if(state==='next')lv++;
+ if(state==='win'){lv=0;total=0}
+ load();state='play';
+}
+const map={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',w:'up',s:'down',a:'left',d:'right',' ':'act',shift:'run'};
+addEventListener('keydown',e=>{const k=map[e.key]||map[e.key.toLowerCase()];if(k){keys[k]=true;e.preventDefault()}if(e.key==='Enter'&&e.target.tagName!=='BUTTON')go()});
+addEventListener('keyup',e=>{const k=map[e.key]||map[e.key.toLowerCase()];if(k)keys[k]=false});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+document.getElementById('c').addEventListener('pointerdown',go);
+for(const b of document.querySelectorAll('[data-k]')){
+ b.onpointerdown=()=>keys[b.dataset.k]=true;
+ b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys[b.dataset.k]=false;
+}
+load();
+requestAnimationFrame(function loop(now){
+ const dt=Math.min((now-last)/1000,.05);last=now;
+ if(state==='play')update(dt);
+ if(state==='room'&&(rt+=dt)>8.2)state='caught';
+ draw();requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>
